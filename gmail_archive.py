@@ -67,6 +67,7 @@ MAX_CONSECUTIVE_FAILURES = 5
 QUOTA_HINTS = ("OVERQUOTA", "THROTTLED", "BANDWIDTH", "LIMIT", "TOO MANY")
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 KEYCHAIN_SERVICE = "gmail_archive"
+GB = 2**30  # Google's "GB" (storage pages, the 15 GB free tier) is really GiB
 
 APP_PASSWORD_HELP = """\
 You need an "app password" for {who}. It's a 16-letter password just for this tool,
@@ -487,6 +488,73 @@ def scan(src, db, sel):
     return len(uids)
 
 
+def mailbox_bytes(m, name):
+    """Total size of every message in one mailbox (one FETCH for the lot)."""
+    typ, data = m.select(q(name), readonly=True)
+    if typ != "OK" or not data or not data[0] or int(data[0]) == 0:
+        return 0
+    typ, data = m.uid("FETCH", "1:*", "(RFC822.SIZE)")
+    total = 0
+    for raw in join_fetch_response(data or []):
+        mt = re.search(rb"RFC822\.SIZE (\d+)", raw)
+        total += int(mt.group(1)) if mt else 0
+    return total
+
+
+def account_quota(m):
+    """(used, limit) in bytes from IMAP GETQUOTAROOT, or None. Google's storage is shared by
+    Gmail, Drive and Photos, so this should be the whole account, not just Gmail."""
+    try:
+        typ, data = m.getquotaroot("INBOX")
+    except (imaplib.IMAP4.error, AttributeError):
+        return None
+    # imaplib gives [[QUOTAROOT lines], [QUOTA lines]], e.g. b'"" (STORAGE 1234 15728640)' (KiB).
+    flat = b" ".join(x for item in (data or []) for x in (item if isinstance(item, list) else [item])
+                     if isinstance(x, bytes))
+    mt = re.search(rb"STORAGE (\d+) (\d+)", flat)
+    return (int(mt.group(1)) * 1024, int(mt.group(2)) * 1024) if typ == "OK" and mt else None
+
+
+def storage_usage(m):
+    """How much of the account Gmail is using: All Mail plus Spam and Trash, which Gmail keeps
+    outside All Mail but still counts."""
+    folders = {"All Mail": find_all_mail(m), "Spam": find_special(m, "\\Junk"),
+               "Trash": find_special(m, "\\Trash")}
+    parts = {k: mailbox_bytes(m, v) for k, v in folders.items() if v}
+    return {"gmail": sum(parts.values()), "parts": parts, "quota": account_quota(m)}
+
+
+def gib(b):
+    return f"{b / GB:.2f} GB"
+
+
+def print_storage(account, job_bytes, usage):
+    """What share of the account this job frees, so it's clear whether it's worth doing."""
+    gmail, quota = usage["gmail"], usage["quota"]
+    print(f"\nStorage in {account} (compare with https://one.google.com/storage):")
+    print(f"  Gmail uses about {gib(gmail)} ("
+          + ", ".join(f"{k} {gib(v)}" for k, v in usage["parts"].items()) + ")")
+    # If Google's figure is smaller than Gmail alone, it isn't the whole-account figure.
+    if quota and quota[1] and quota[0] >= gmail * 0.9:
+        used, limit = quota
+        print(f"  The whole account (Gmail, Drive and Photos) uses {gib(used)} of {gib(limit)} "
+              f"({used / limit:.0%}); Gmail is about {min(gmail / used, 1) if used else 0:.0%} of that.")
+    else:
+        used = limit = None
+        print("  (Google didn't report the whole account's usage. See https://one.google.com/storage "
+              "for Drive and Photos.)")
+    if gmail:
+        print(f"  This job moves {gib(job_bytes)}: about {min(job_bytes / gmail, 1):.0%} of your Gmail"
+              + (f", {min(job_bytes / used, 1):.0%} of everything in the account." if used else "."))
+    if used and limit:
+        after = max(used - job_bytes, 0)
+        print(f"  Once you've deleted it and emptied Trash: about {gib(after)} used of {gib(limit)} "
+              f"({after / limit:.0%}).")
+        if job_bytes < 0.1 * used:
+            print("  That frees less than a tenth of the account. If space is the goal, check "
+                  "Drive and Photos too, or move more mail (an earlier date or a wider search).")
+
+
 # ---------------------------------------------------------------- commands
 
 def cmd_plan(args):
@@ -496,20 +564,23 @@ def cmd_plan(args):
     source = setting(db, args, "source")
     src = connect(source, get_password("GMAIL_SRC_APP_PASSWORD", source))
     scan(src, db, sel)
+    print("Measuring how much space Gmail uses ...", flush=True)
+    usage = storage_usage(src)
     src.logout()
 
     n, size = db.execute("SELECT COUNT(*), COALESCE(SUM(size),0) FROM msgs").fetchone()
     left = db.execute("SELECT COALESCE(SUM(size),0) FROM msgs WHERE status!='done'").fetchone()[0]
     print(f"\nJob '{args.job}': {sel.describe()}")
-    print(f"  {n:,} messages, {size / 1e9:.2f} GB")
+    print(f"  {n:,} messages, {gib(size)}")
     print(f"  At ~{DEFAULT_MAX_MB} MB/day that's about {max(1, -(-left // (DEFAULT_MAX_MB * 1e6))):.0f} day(s) "
           f"of copying.")
     print(f"  Copies will be labelled '{label}' in the destination account.")
+    print_storage(source, size, usage)
     print(f"\nTo double-check, search for this in Gmail (web) as {source}:")
     print(f"    {sel.gmail_query()}")
     print("  (Gmail shows conversations rather than messages, and its dates can be off by a few hours "
           "near the cutoff, so the count won't match exactly.)")
-    if size > 14e9:
+    if size > 14 * GB:
         print("\nWARNING: that's more than a free Gmail account's 15 GB. Narrow the selection "
               "(e.g. an earlier --before date).")
 
@@ -523,7 +594,7 @@ def cmd_plan(args):
     for y in sorted(years):
         c, b, d = years[y]
         cum += b - d
-        print(f"  {y}  {c:>8,} msgs  {b / 1e9:6.2f} GB   cumulative to copy {cum / 1e9:6.2f} GB"
+        print(f"  {y}  {c:>8,} msgs  {b / GB:6.2f} GB   cumulative to copy {cum / GB:6.2f} GB"
               f"{'  (already copied)' if d == b else ''}")
 
     counts = {}
@@ -913,7 +984,7 @@ def cmd_status(args):
         print(f"{job}: {meta_get(db, 'source') or '?'} -> {meta_get(db, 'dest') or '(not set yet)'}, "
               f"label '{meta_get(db, 'label') or DEFAULT_LABEL}'")
         print(f"    {sel.describe()}")
-        print("    " + ", ".join(f"{k} {v:,}" for k, v in c.items()) + f"   ({left / 1e9:.2f} GB still to copy)")
+        print("    " + ", ".join(f"{k} {v:,}" for k, v in c.items()) + f"   ({gib(left)} still to copy)")
     print(f"\n(Saved progress lives in {STATE_DIR})")
 
 

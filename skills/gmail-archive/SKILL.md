@@ -57,8 +57,14 @@ command you give. It only needs Python 3.8+ (`python3 --version`; on Windows, `p
    default), shows a plan, and offers to start copying. Ask them to paste the output back
    (minus any passwords) if anything looks odd.
 4. **Read the plan with them.** If the total is near or over 14 GB, suggest an earlier date or
-   a narrower search. Give a rough time estimate (GB ÷ 0.45 = days). Suggest they compare
+   a narrower search. Give a rough time estimate (GB ÷ 0.42 = days: `plan` shows GB as Google does, 2^30 bytes, against a
+   ~450 million-byte daily limit). Suggest they compare
    with Gmail's own search using the query `plan` printed.
+   The "Storage in …" section shows Gmail's share of the whole Google account and how much
+   this job frees. If the job frees only a small share (it warns under 10%), the space is
+   mostly in Drive or Photos, or the date needs to go further back; say so before they spend
+   days copying. If it says Google didn't report the whole account's usage, have them read
+   the Drive and Photos figures from https://one.google.com/storage.
 5. **Copying.** On a laptop: leave `setup` / `copy --until-done` running, plugged in with the lid
    open. If it stops: `copy [--job NAME] --until-done`. On an always-on machine, a daily
    scheduled `copy --no-scan` with `GMAIL_SRC_APP_PASSWORD` / `GMAIL_DEST_APP_PASSWORD` set

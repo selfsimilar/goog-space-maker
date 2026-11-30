@@ -32,6 +32,7 @@ class Account:
         self.msgs = {i + 1: m for i, m in enumerate(msgs)}  # uid -> Msg (All Mail)
         self.labels = set()
         self.next_uid = len(self.msgs) + 1
+        self.quota = None  # (used, limit) in KiB, as Gmail reports it
 
 
 def unq(s):
@@ -55,7 +56,13 @@ class FakeIMAP:
         if self.mailbox not in ("[Gmail]/All Mail", "[Gmail]/Trash", "[Gmail]/Spam") \
                 and self.mailbox not in self.acct.labels:
             return "NO", [b"no such mailbox"]
-        return "OK", [b"1"]
+        return "OK", [str(len(self._visible())).encode()]
+
+    def getquotaroot(self, mailbox):
+        if self.acct.quota is None:
+            raise ga.imaplib.IMAP4.error("GETQUOTAROOT command error: BAD")
+        used, limit = self.acct.quota
+        return "OK", [[b'"INBOX" ""'], [f'"" (STORAGE {used} {limit})'.encode()]]
 
     def response(self, code):
         return code, [b"42"]
@@ -111,7 +118,7 @@ class FakeIMAP:
                     raise AssertionError(f"unknown search key {a}")
             return "OK", [" ".join(str(u) for u in sorted(hits)).encode()]
         if cmd == "FETCH":
-            uids = [int(u) for u in args[0].split(",")]
+            uids = sorted(msgs) if args[0] == "1:*" else [int(u) for u in args[0].split(",")]
             if args[1] == "(BODY.PEEK[])":
                 m = msgs.get(uids[0])
                 if not m:
@@ -356,6 +363,29 @@ class EndToEnd(FakeWorld):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Storage(FakeWorld):
+    def test_plan_shows_share_of_account(self):
+        gmail = sum(len(m.body) for m in self.src.msgs.values())
+        self.src.quota = (gmail * 4 // 1024, 15 * 1024 * 1024)  # Drive/Photos hold the other 3/4
+        out = self.run_cmd(ga.cmd_plan, before="2016-01-01")
+        job = sum(len(m.body) for m in self.src.msgs.values() if m.date < dt.date(2016, 1, 1))
+        self.assertIn("Gmail is about 25% of that", out)
+        self.assertIn(f"about {job / gmail:.0%} of your Gmail", out)
+        self.assertIn("Once you've deleted it and emptied Trash", out)
+        self.assertNotIn("less than a tenth", out)  # ~18% of the account
+
+    def test_plan_without_quota(self):
+        out = self.run_cmd(ga.cmd_plan, before="2016-01-01")
+        self.assertIn("didn't report the whole account", out)
+        self.assertIn("of your Gmail", out)
+        self.assertNotIn("emptied Trash: about", out)
+
+    def test_quota_smaller_than_gmail_is_ignored(self):
+        self.src.quota = (0, 15 * 1024 * 1024)
+        out = self.run_cmd(ga.cmd_plan, before="2016-01-01")
+        self.assertIn("didn't report the whole account", out)
 
 
 class Wizard(FakeWorld):

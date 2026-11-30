@@ -23,7 +23,7 @@ message arrived safely.
   - Windows: install from <https://www.python.org/downloads/> and tick
     "Add python.exe to PATH" during install. Then use `python` instead of `python3` below.
 - **A computer that can stay on** for a few nights. Gmail only accepts about 450 MB of
-  copied mail a day, so 5 GB of mail takes about 11 days. A laptop is fine as long as it's
+  copied mail a day, so 5 GB of mail takes about 12 days. A laptop is fine as long as it's
   plugged in with the lid open. A home server or small cloud machine works too.
 - **An app password for each account** (setup explains how). These are 16-letter
   passwords just for this tool. Your normal password won't work, and you can revoke an
@@ -42,7 +42,8 @@ python3 gmail_archive.py setup
 ```
 
 It asks a few questions, checks both logins, shows you how much mail would move
-(by year and by label) and how many days it will take, then offers to start
+(by year and by label), how many days it will take, and how much of your
+Google storage that frees (Gmail's share of the account, and what you'd be left using), then offers to start
 copying. If you leave it running, it waits out Gmail's daily limit on its own and
 carries on the next day.
 
