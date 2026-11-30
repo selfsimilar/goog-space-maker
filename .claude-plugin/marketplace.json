@@ -1,0 +1,11 @@
+{
+  "name": "gmail-archive",
+  "owner": { "name": "gmail-archive" },
+  "plugins": [
+    {
+      "name": "gmail-archive",
+      "source": "./",
+      "description": "Move old or selected Gmail into a second Gmail account to free up storage, then delete safely."
+    }
+  ]
+}

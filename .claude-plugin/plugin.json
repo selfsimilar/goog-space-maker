@@ -1,0 +1,13 @@
+{
+  "name": "gmail-archive",
+  "version": "1.0.0",
+  "description": "Move old or selected Gmail into a second Gmail account to free up storage, then delete safely.",
+  "keywords": [
+    "gmail",
+    "email",
+    "archive",
+    "imap",
+    "storage"
+  ],
+  "license": "MIT"
+}

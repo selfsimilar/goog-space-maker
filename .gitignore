@@ -1,0 +1,6 @@
+__pycache__/
+*.db
+*.db.lock
+*.log
+*.eml
+.DS_Store
