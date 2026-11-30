@@ -22,8 +22,8 @@ message arrived safely.
     developer tools, say yes.
   - Windows: install from <https://www.python.org/downloads/> and tick
     "Add python.exe to PATH" during install. Then use `python` instead of `python3` below.
-- **A computer that can stay on** for a few nights. Gmail only accepts about 450 MB of
-  copied mail a day, so 5 GB of mail takes about 12 days. A laptop is fine as long as it's
+- **A computer that can stay on** for a few nights. The tool copies about 450 MB of mail
+  a day, so 5 GB of mail takes about 12 days. A laptop is fine as long as it's
   plugged in with the lid open. A home server or small cloud machine works too.
 - **An app password for each account** (setup explains how). These are 16-letter
   passwords just for this tool. Your normal password won't work, and you can revoke an
@@ -107,6 +107,16 @@ re-reading your whole mailbox. On a Mac you can store the passwords in the Keych
 instead (`security add-generic-password -s gmail_archive -a you@gmail.com -w`, which
 asks for the password). Saved progress lives in `~/.gmail-archive/`; set
 `GMAIL_ARCHIVE_HOME` to put it somewhere else.
+
+### Why 450 MB a day
+
+Google limits how much mail can be uploaded over IMAP. Its
+[Gmail bandwidth limits](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits)
+page gives 500 MB a day for Google Workspace accounts. Google doesn't publish a figure for
+personal Gmail accounts, so the tool assumes the same limit and stays under it. Going over
+makes Google temporarily stop uploads to the account, and the same page advises against
+uploading mail in bulk over IMAP. So don't raise `--max-mb` above the default. If Gmail
+stops uploads sooner, `copy` notices, waits, and carries on the next day.
 
 ## Using it with Claude
 

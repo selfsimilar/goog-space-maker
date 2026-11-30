@@ -60,7 +60,10 @@ DEFAULT_LABEL = "Archive"
 DEFAULT_YEARS = 10
 
 KEEP_FLAGS = {"\\Seen", "\\Answered", "\\Flagged"}  # \Flagged == starred in Gmail
-DEFAULT_MAX_MB = 450        # Gmail allows roughly 500 MB/day of IMAP uploads
+# Google documents a 500 MB/day IMAP upload limit for Workspace accounts and publishes none for
+# personal Gmail; we assume the same and stay under it. Google also discourages bulk IMAP uploads,
+# so don't raise this. https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits
+DEFAULT_MAX_MB = 450
 FETCH_BATCH = 500
 MAX_RECONNECTS = 5
 MAX_CONSECUTIVE_FAILURES = 5
@@ -1152,7 +1155,7 @@ def main():
 
     sc = sub.add_parser("copy", parents=[common, select], help="copy messages (resumable)")
     sc.add_argument("--dest", help="account to copy INTO")
-    sc.add_argument("--max-mb", type=int, default=DEFAULT_MAX_MB, help="upload budget per day/run")
+    sc.add_argument("--max-mb", type=int, default=DEFAULT_MAX_MB, help=f"upload budget per day/run (default {DEFAULT_MAX_MB}; Gmail's limit is about 500)")
     sc.add_argument("--until-done", action="store_true",
                     help="keep going, waiting out Gmail's daily limit, until everything is copied")
     sc.add_argument("--keep-awake", action="store_true", help="stop the computer sleeping while copying")
